@@ -91,6 +91,22 @@ CLI tool that compiles a ruleset directory into a JSON payload and uploads it to
 - `example/test-effects.csv` is a runnable sample — three effects (a condition with
   an AC-penalty rule, a timed buff, and a stackable damage-over-time condition).
 
+## Modules Push (bulk upload)
+
+`modules push <dist> --module <id>` (`src/modules.js`) uploads a module built
+outside Realm to the realm15-vtt bulk routes (`/vtt-modules/:id/bulk/*`, see
+`src/services/vtt-modules/bulk-upload-*.ts` in the backend). Login or `--token`
+only: no deploy tokens for modules yet (it's run by hand, not from CI).
+
+- Order: manifest, folders, records per type (NDJSON, `batchLines` keeps each
+  request under 5,000 records / 32 MB), finalize.
+- Files in `records/` upload each line under its own `recordType`; files named
+  `npcs` / `effects` / `journals` / `tables` upload to that collection.
+- `_id`s must be 24-hex. `collectBuild` checks this before any request.
+- Finalize deletes what the build didn't send, so `runModulesPush` skips it
+  when the server rejected anything (unless `--allow-errors`).
+- Docs: README "Modules (bulk upload)".
+
 No bundler and no build step — Node.js built-ins plus `commander`, requiring Node 18+ for native `fetch`.
 
 ## Combat Tracker — Initiative Mode

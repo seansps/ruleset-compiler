@@ -330,4 +330,44 @@ export class RulesetAPIClient {
 
     return res.json();
   }
+
+  // --- Module bulk upload (see src/modules.js) ---
+
+  async _moduleBulk(method, moduleId, path, query, body, contentType = "application/json") {
+    const params = new URLSearchParams(query).toString();
+    const url = `${this.baseUrl}/vtt-modules/${moduleId}/bulk/${path}${params ? `?${params}` : ""}`;
+    const headers = { ...this._headers(), "Content-Type": contentType };
+    const res = await fetch(url, { method, headers, body });
+    if (!res.ok) {
+      const text = await res.text();
+      let message = text;
+      try {
+        message = JSON.parse(text).message || text;
+      } catch {
+        // plain-text error body
+      }
+      throw new Error(`Module bulk ${path} failed (${res.status}): ${message}`);
+    }
+    return res.json();
+  }
+
+  /** PUT /vtt-modules/:id/bulk/manifest — selectiveImport, groups, presets, alwaysImport. */
+  putModuleManifest(moduleId, manifest) {
+    return this._moduleBulk("PUT", moduleId, "manifest", {}, JSON.stringify(manifest));
+  }
+
+  /** PUT /vtt-modules/:id/bulk/folders?buildId= — flat list of { _id, name, recordType, parentId }. */
+  putModuleFolders(moduleId, buildId, folders) {
+    return this._moduleBulk("PUT", moduleId, "folders", { buildId }, JSON.stringify(folders));
+  }
+
+  /** POST /vtt-modules/:id/bulk/records?type=&buildId= — NDJSON body, at most 5000 lines. */
+  postModuleRecords(moduleId, type, buildId, ndjson) {
+    return this._moduleBulk("POST", moduleId, "records", { type, buildId }, ndjson, "application/x-ndjson");
+  }
+
+  /** POST /vtt-modules/:id/bulk/finalize?buildId= — drop what the build didn't send; bump the version. */
+  finalizeModuleBuild(moduleId, buildId) {
+    return this._moduleBulk("POST", moduleId, "finalize", { buildId }, undefined);
+  }
 }

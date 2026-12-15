@@ -7,6 +7,7 @@ import { createAuthenticatedClient } from "./auth.js";
 import { promptSelect, promptConfirm } from "./prompts.js";
 import { runRecords } from "./records.js";
 import { runEffects } from "./effects.js";
+import { runModulesPush } from "./modules.js";
 import { DEPLOY_TOKEN_ENV, runTokenDeploy } from "./deploy.js";
 import { checkDefaultSkin, collectSkins, uploadSkins, uploadSkinWithToken } from "./skins.js";
 
@@ -122,6 +123,46 @@ CSV format: every header is a dot-separated path into the effect object
 itself — there is no recordType column and no data wrapper. One header must
 be "name" (the upsert key). The "rules" array is authored as a JSON cell.
 "description" and "stackable" default to "" / false when omitted on create.`
+  );
+
+// --- modules push subcommand ---
+const modules = program.command("modules").description("Manage modules built outside Realm VTT");
+
+modules
+  .command("push")
+  .description(
+    "Upload a module build (records, folders, manifest) to an existing module. Records upsert by _id; finalize removes what the build no longer has."
+  )
+  .argument("<directory>", "Build directory: manifest.json, folders.json, *.ndjson and records/*.ndjson")
+  .requiredOption("-m, --module <id>", "Module ID to upload to (you must own it)")
+  .option("--build-id <id>", "Build id (default: cli-<timestamp>). Resend the same id to retry a failed push")
+  .option("--dry-run", "Read and check the build, print what would be sent (no login, no upload)")
+  .option("--no-finalize", "Upload but don't finalize (nothing is removed and the version isn't bumped)")
+  .option("--allow-errors", "Finalize even if some records were rejected (rejected records are removed from the module)")
+  .option("--errors <file>", "Write every rejected record to this JSON file")
+  .action(async (directory, cmdOpts) => {
+    const opts = { ...program.opts(), ...cmdOpts };
+    try {
+      await runModulesPush(directory, opts);
+    } catch (err) {
+      console.error(`Error: ${err.message}`);
+      if (opts.verbose && err.stack) console.error(err.stack);
+      process.exit(1);
+    }
+  })
+  .addHelpText(
+    "after",
+    `
+Examples:
+  # Check a build without uploading
+  $ ruleset-compiler modules push ./dist --module 65f0a1b2c3d4e5f6a7b8c9d0 --dry-run
+
+  # Upload and finalize (prompts for email and password)
+  $ ruleset-compiler modules push ./dist --module 65f0a1b2c3d4e5f6a7b8c9d0
+
+Build layout: records/<type>.ndjson and <collection>.ndjson (npcs, effects,
+journals, tables), one record per line with a 24-character hex _id.
+folders.json and manifest.json are optional. See README "Modules".`
   );
 
 async function runRulesets(directory, opts) {

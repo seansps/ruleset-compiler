@@ -100,6 +100,132 @@ workflows:
           filters: { branches: { only: main } }
 ```
 
+## Modules (bulk upload)
+
+`modules push` uploads a module that was built outside Realm VTT (for example
+by a script that converts a whole game line) straight into an existing module.
+Use it for modules too large to author through a campaign: it sends records in
+batches of up to 5,000 and only rewrites records whose content changed.
+
+Create the module in Realm VTT first (Export Module), then push to its ID. You
+must own the module. Sign in with your email and password, or pass `--token`.
+
+```bash
+# Check the build without uploading (no login)
+node src/cli.js modules push ./dist --module <moduleId> --dry-run
+
+# Upload and finalize
+node src/cli.js modules push ./dist --module <moduleId> -e you@example.com
+```
+
+```
+ruleset-compiler modules push <directory> --module <id> [options]
+
+Options:
+  -m, --module <id>   Module ID to upload to (required)
+  --build-id <id>     Build id (default: cli-<timestamp>)
+  --dry-run           Read and check the build only
+  --no-finalize       Upload but don't finalize
+  --allow-errors      Finalize even if some records were rejected
+  --errors <file>     Write every rejected record to a JSON file
+```
+
+A module maintained this way can no longer be published from a campaign:
+Realm refuses, because a campaign publish would delete its records.
+
+### Build directory
+
+```
+dist/
+  manifest.json            optional: selective import settings
+  folders.json             optional: the folder tree
+  records/<anything>.ndjson   ruleset records (items, spells, feats, ...)
+  npcs.ndjson              collection files, named after the collection
+  effects.ndjson
+  journals.ndjson
+  tables.ndjson
+```
+
+Every `.ndjson` file holds one JSON record per line. In `records/`, each line
+uploads under its own `recordType`, so one file may hold several types. A file
+named `npcs`, `effects`, `journals` or `tables` (in `dist/` or `records/`)
+uploads to that collection.
+
+### Records
+
+- **`_id` (required):** a 24-character lowercase hex id (MongoDB ObjectId
+  shape) that never changes between builds. Realm finds links and references by
+  this shape, so other id formats break every link after import. If your
+  source has its own ids, map them, e.g. the first 24 hex characters of
+  `sha1(sourceId)`, and use the mapped id everywhere: `_id`, `requires`,
+  `folderId`, record links, journal page ids, table links, `alwaysImport`.
+- **Fields:** the same fields the API accepts for that type. Unknown top-level
+  fields are rejected (strip build-only fields first). Server fields
+  (`campaignId`, `moduleId`, `sourceId`, timestamps, `locked`) are ignored.
+- **`category`:** the record's source, e.g. `Pathfinder 1e - Core Rulebook`.
+  Selective import lists one source per category.
+- **`requires`:** ids of records this one can't work without (a spell and its
+  effect). Importing the record brings these too, whatever their source.
+- **`folderId`:** the `_id` of a folder in `folders.json`.
+- **Journals:** pages go inline as `pages: [{ _id?, name, content, pageNumber?, indent? }]`.
+  A page without `_id` gets a stable id from its journal and position.
+- **Tables:** a row column links a record with `recordLink`.
+- **Effects:** `name`, `description` and `stackable` are required.
+
+### `folders.json`
+
+A flat list. Parents may come in any order; depth is limited to 20.
+
+```json
+[
+  { "_id": "<24-hex>", "name": "Spells", "recordType": "spell", "parentId": null },
+  { "_id": "<24-hex>", "name": "Evocation", "recordType": "spell", "parentId": "<Spells _id>" },
+  { "_id": "<24-hex>", "name": "Dragons", "recordType": "npcs" }
+]
+```
+
+`recordType` is the ruleset type for ruleset records, or the collection name
+(`npcs`, `effects`, `journals`, `tables`).
+
+### `manifest.json`
+
+Turns on selective import: when a GM imports the module, they pick which
+sources (categories) and record types to bring in, and can add more later.
+
+```json
+{
+  "selectiveImport": true,
+  "groups": [
+    { "label": "Core Hardcovers", "categories": ["Pathfinder 1e - Core Rulebook"] }
+  ],
+  "presets": [
+    { "label": "Core Rulebook only", "categories": ["Pathfinder 1e - Core Rulebook"] },
+    { "label": "Core hardcovers", "groups": ["Core Hardcovers"] },
+    { "label": "Everything", "all": true }
+  ],
+  "alwaysImport": ["<24-hex>"]
+}
+```
+
+Categories in no group are listed under "Other". `alwaysImport` records come
+with every import (conditions, the license journal).
+
+### How a push works
+
+1. `PUT /vtt-modules/:id/bulk/manifest` (if `manifest.json` exists)
+2. `PUT /vtt-modules/:id/bulk/folders?buildId=` (if `folders.json` exists)
+3. `POST /vtt-modules/:id/bulk/records?type=&buildId=` per type, NDJSON, in batches.
+   Each call returns `{ received, inserted, updated, unchanged, errors: [{ line, _id, error }] }`.
+   A rejected record doesn't fail the rest of its batch.
+4. `POST /vtt-modules/:id/bulk/finalize?buildId=` removes the module's records
+   and folders this build didn't send, refreshes the source list, and bumps
+   the module version if anything changed.
+
+Finalize only runs when every record and folder was accepted: a rejected
+record that already existed in the module would otherwise be removed with it.
+Fix the errors and push again, or pass `--allow-errors`. Pushing the same
+build again is safe; unchanged records are not rewritten.
+
 ## Ruleset Directory Structure
 
 A ruleset directory contains a `ruleset.config.json` and all referenced files:
