@@ -376,6 +376,74 @@ Entries are matched from **lowest percentage upward**: the first entry whose `pe
 }
 ```
 
+#### Token statuses
+
+`settings.tokenStatuses` defines **computed statuses**: conditions such as "Bloodied" that a token has whenever a formula over its data is true. Nothing is applied to the token. The VTT draws an indicator on every token whose formula holds, updates it the moment its data changes, and removes it on its own once the formula stops holding (for example, after healing). Ruleset scripts read the same status with `api.hasStatus`.
+
+Use a token status instead of an auto-applied effect when the condition is purely a function of the token's numbers. An effect has to be added and removed at the right moments, and goes stale if a script misses one. A status can't.
+
+```json
+"tokenStatuses": [
+  {
+    "id": "bloodied",
+    "label": "Bloodied",
+    "formula": "curhp > 0 && curhp <= floor(hitpoints / 2)",
+    "recordTypes": ["npcs"],
+    "visibleTo": "all",
+    "indicator": { "style": "badge", "color": "#b3261e", "icon": "droplet" }
+  }
+]
+```
+
+| Field         | Type     | Description |
+| ------------- | -------- | ----------- |
+| `id`          | string   | **Required.** Stable identifier scripts pass to `api.hasStatus(id)`. Case-insensitive. |
+| `label`       | string   | Name shown in hover text and tooltips. Defaults to `id`. |
+| `formula`     | string   | **Required.** Expression that is true while the token has the status. See the formula syntax below. |
+| `recordTypes` | string[] | Record types it applies to, e.g. `["npcs"]`. Omit for every type. |
+| `visibleTo`   | string   | Who sees the indicator: `"all"` (default), `"friendly"` (the GM, plus everyone on friendly tokens), or `"gm"`. `api.hasStatus` ignores this. |
+| `indicator`   | object   | How it looks on the map (below). |
+
+**Indicator.** `indicator.style` picks one of:
+
+| Style     | Look |
+| --------- | ---- |
+| `"badge"` | Default. A colored disc with a white icon in the token's top-left corner (effect icons use the top-right). Several badges stack downward. |
+| `"ring"`  | A solid colored ring around the token. Several rings step outward. |
+| `"pulse"` | The same ring, pulsing. Use it for something that needs attention. |
+| `"none"`  | No map indicator: only the hover label, the combat tracker icon, and `api.hasStatus`. |
+
+`indicator.color` is a hex color (default `"#b3261e"`). `indicator.icon` applies to badges and the combat tracker. Use one of the built-in icons (`droplet`, `skull`, `heart-broken`, `alert-triangle`, `flame`, `star`, `shield`, `bolt`, `swords`, `eye-off`) or an image URL. With no icon, the badge shows the label's first letter.
+
+Every visible status also appears as a colored line in the token's hover text (2D and 3D) and as a small icon in the top-left corner of its combat tracker card.
+
+**Formula syntax.** A formula is a small, safe expression language rather than JavaScript:
+
+- **Field names** read the token's `data`: the token's own data first, then its linked record's (characters keep HP on the record), the same way the health bar does. Use dots for nested fields (`stats.hp.current`). A missing field reads as `0`, and a numeric string reads as a number.
+- **`token.<field>`** reads the token itself, e.g. `token.faction == 'enemy'`.
+- **Numbers**, **strings** in single or double quotes, `true` and `false`.
+- **Operators:** `+ - * / %` (dividing by zero gives `0`), `< <= > >=`, `== !=` (also `=== !==`; strings compare as text, everything else as numbers), `&& || !` (also `and or not`), and parentheses.
+- **Functions:** `floor`, `ceil`, `round`, `min`, `max`, `abs`.
+
+A formula that doesn't parse turns its status off and logs a warning in the browser console. It never throws.
+
+```text
+curhp > 0 && curhp <= floor(hitpoints / 2)    // bloodied (5e 2024, A5e)
+curhp < hitpoints                             // wounded
+curhp > 0 && curhp <= hitpoints * 0.25        // critical
+stress >= 10 and token.faction == 'friend'    // nested logic, token fields
+```
+
+**Reading a status in scripts.** `api.hasStatus(statusId, target)` returns `true` while the target's formula holds, and `api.getStatuses(target)` returns the ids of every status it has. `target` is any token or record. It defaults to the script's own token, else its record. Visibility doesn't apply.
+
+```js
+if (api.hasStatus("bloodied", target)) {
+  // e.g. add bloodied-only attack bonuses
+}
+```
+
+Check the status with `api.hasStatus`, not by looking for an effect of the same name. The status stays correct even when no effect was ever applied.
+
 #### Damage types
 
 `settings.damage.damageTypes` is a plain object mapping each damage type name (e.g. `"fire"`, `"slashing"`) to a display descriptor. These names are what your rollhandlers pass as the damage type when calling the damage system, and what the damage/healing UI shows to the user.

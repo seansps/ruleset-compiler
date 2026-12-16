@@ -109,6 +109,12 @@ only: no deploy tokens for modules yet (it's run by hand, not from CI).
 
 No bundler and no build step — Node.js built-ins plus `commander`, requiring Node 18+ for native `fetch`.
 
+## Token statuses
+
+`settings.tokenStatuses` defines computed statuses (e.g. Bloodied): `{ id, label, formula, recordTypes?, visibleTo?, indicator: { style, color, icon? } }`. The client draws an indicator whenever the formula over the token's `data` holds (`style`: `badge` (default), `ring`, `pulse`, `none`) and removes it on its own when the formula stops holding. Scripts check it with `api.hasStatus(id, target)` or `api.getStatuses(target)`.
+
+When advising on a ruleset, use a token status for any condition that is purely a function of a token's numbers (bloodied, wounded, staggered). Do not auto-apply an effect for one, and have scripts call `api.hasStatus` rather than look for an effect by name. The formula is a safe expression language, not JavaScript: field names, `token.<field>`, arithmetic, comparisons, `&& || !` / `and or not`, and `floor ceil round min max abs`. WIKI.md, "Token statuses", has the full reference.
+
 ## Combat Tracker — Initiative Mode
 
 `settings.combatTracker.initiativeMode` selects how the tracker decides whose turn it is. Pick one of:

@@ -431,6 +431,7 @@ The `settings` object configures gameplay mechanics. Key sections:
 - **`rollTypes`** — Roll handler scripts (attack, damage, skill checks, etc.)
 - **`otherSettings.commonScript`** — Shared JavaScript available to all rollhandlers
 - **`healthIndicator`** — Token health bar configuration
+- **`tokenStatuses`** — Computed statuses such as "Bloodied" (a formula over token data), drawn on tokens and read with `api.hasStatus`. See WIKI.md, "Token statuses"
 - **`combatTracker`** — Initiative and combat tracking
 - **`damage`** — Damage/healing system configuration
 - **`effects`** — Status effects available in the game
