@@ -236,3 +236,17 @@ test("collectSkins reads variants/<id>/skins for a variant, not the base skins",
     assert.deepEqual((await collectSkins(dir, { variant: "space" })).map((s) => s.slug), ["starfield"]);
   });
 });
+
+test("compile never sends published: false (the backend rejects unpublishing)", async () => {
+  const { compile } = await import("../src/compiler.js");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pub-"));
+  const write = (published) =>
+    fs.writeFileSync(path.join(dir, "ruleset.config.json"), JSON.stringify({ name: "T", published, records: [] }));
+  write(false);
+  assert.equal("published" in (await compile(dir)), false);
+  write(true);
+  assert.equal((await compile(dir)).published, true);
+});

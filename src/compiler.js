@@ -250,7 +250,9 @@ export async function compile(directory, { verbose = false, variant } = {}) {
   };
 
   if (config.version !== undefined) payload.version = config.version;
-  if (config.published !== undefined) payload.published = config.published;
+  // Only ever publish from a config: the backend rejects setting a published
+  // ruleset back to unpublished, and an unpublished one stays so without it
+  if (config.published === true) payload.published = true;
 
   // Cross-ruleset import compatibility. Referenced by rulesetId (stable across
   // dev/prod for official rulesets), so this passes through verbatim with no
