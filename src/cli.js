@@ -33,6 +33,10 @@ program
   .option("--output <file>", "Build JSON and write to file (no upload)")
   .option("--skip-skins", "Don't upload the skins in <directory>/skins")
   .option(
+    "--variant <id>",
+    "Build variants/<id>/variant.json on top of the base config (its own ruleset; uploads variants/<id>/skins)"
+  )
+  .option(
     "--ref <ref>",
     `Deploy ref sent with a ${DEPLOY_TOKEN_ENV} deploy (default: CI commit SHA or git HEAD)`
   )
@@ -168,9 +172,11 @@ folders.json and manifest.json are optional. See README "Modules".`
 async function runRulesets(directory, opts) {
   // 1. Compile
   if (opts.verbose) console.error("Compiling...\n");
-  const payload = await compile(directory, { verbose: opts.verbose });
-  const skins = opts.skipSkins ? [] : await collectSkins(directory, { verbose: opts.verbose });
-  if (!opts.skipSkins) checkDefaultSkin(payload, skins);
+  const payload = await compile(directory, { verbose: opts.verbose, variant: opts.variant });
+  const skins = opts.skipSkins
+    ? []
+    : await collectSkins(directory, { verbose: opts.verbose, variant: opts.variant });
+  if (!opts.skipSkins) checkDefaultSkin(payload, skins, console.error, opts.variant);
   if (opts.verbose) console.error("");
 
   // 2. Output to file (no auth needed)

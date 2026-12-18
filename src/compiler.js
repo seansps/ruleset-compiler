@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { applyVariant, createSourceReader, loadVariant } from "./variants.js";
 
 /**
  * Checks if a value is a file reference object: { "file": "path/to/file" }
@@ -18,23 +19,22 @@ function isFileRef(value) {
  * Recursively walk an object and resolve all { file: "..." } references
  * to file contents. Returns a new object with resolved values.
  */
-async function resolveFileRefs(obj, dir, verbose = false) {
+async function resolveFileRefs(obj, read, verbose = false) {
   if (obj === null || obj === undefined) return obj;
   if (typeof obj !== "object") return obj;
 
   if (Array.isArray(obj)) {
-    return Promise.all(obj.map((item) => resolveFileRefs(item, dir, verbose)));
+    return Promise.all(obj.map((item) => resolveFileRefs(item, read, verbose)));
   }
 
   if (isFileRef(obj)) {
-    const filePath = join(dir, obj.file);
     if (verbose) console.log(`  Reading file: ${obj.file}`);
-    return readFile(filePath, "utf-8");
+    return read(obj.file);
   }
 
   const result = {};
   for (const [key, value] of Object.entries(obj)) {
-    result[key] = await resolveFileRefs(value, dir, verbose);
+    result[key] = await resolveFileRefs(value, read, verbose);
   }
   return result;
 }
@@ -104,14 +104,32 @@ function fillRecordDefaults(record) {
 
 /**
  * Compile a ruleset directory into the API payload.
+ *
+ * With `variant`, compiles variants/<variant>/variant.json on top of the base
+ * config (see src/variants.js): same source files, different name, settings,
+ * file overrides and text patches.
  */
-export async function compile(directory, { verbose = false } = {}) {
+export async function compile(directory, { verbose = false, variant } = {}) {
   const dir = resolve(directory);
   const configPath = join(dir, "ruleset.config.json");
 
   if (verbose) console.log(`Reading config: ${configPath}`);
   const configRaw = await readFile(configPath, "utf-8");
-  const config = JSON.parse(configRaw);
+  let config = JSON.parse(configRaw);
+
+  let variantDef = null;
+  if (variant) {
+    if (verbose) console.log(`Applying variant: ${variant}`);
+    variantDef = await loadVariant(dir, variant);
+    config = applyVariant(config, variantDef);
+  }
+  const source = createSourceReader(dir, {
+    variant: variantDef,
+    // Value of __RULESET_VARIANT__ in every file read: the variant's id, else
+    // the base config's own variantId, else "".
+    variantValue: variantDef ? variantDef.id : (config.variantId ?? ""),
+  });
+  const read = source.read;
 
   // Build records array
   if (verbose) console.log(`Compiling ${config.records.length} record types...`);
@@ -124,9 +142,8 @@ export async function compile(directory, { verbose = false } = {}) {
       rec.tabs.map(async (tab) => {
         const layout = tab.file
           ? await (async () => {
-              const filePath = join(dir, tab.file);
               if (verbose) console.log(`  Reading tab: ${tab.file}`);
-              return readFile(filePath, "utf-8");
+              return read(tab.file);
             })()
           : tab.layout || "";
         const result = { name: tab.name, layout };
@@ -142,12 +159,12 @@ export async function compile(directory, { verbose = false } = {}) {
 
     // Resolve jsonImport file references (script/postScript can use { file: "..." })
     if (compiled.jsonImport) {
-      compiled.jsonImport = await resolveFileRefs(compiled.jsonImport, dir, verbose);
+      compiled.jsonImport = await resolveFileRefs(compiled.jsonImport, read, verbose);
     }
 
     // Resolve pdfExport file references (script can use { file: "..." })
     if (compiled.pdfExport) {
-      compiled.pdfExport = await resolveFileRefs(compiled.pdfExport, dir, verbose);
+      compiled.pdfExport = await resolveFileRefs(compiled.pdfExport, read, verbose);
     }
 
     // Resolve wizard step HTML files (file → layout, mirroring tabs).
@@ -165,7 +182,7 @@ export async function compile(directory, { verbose = false } = {}) {
             let layout;
             if (stepFile) {
               if (verbose) console.log(`  Reading wizard step: ${stepFile}`);
-              layout = await readFile(join(dir, stepFile), "utf-8");
+              layout = await read(stepFile);
             } else {
               layout = typeof step.layout === "string" ? step.layout : "";
             }
@@ -187,7 +204,7 @@ export async function compile(directory, { verbose = false } = {}) {
 
   // Build settings — resolve all file references
   if (verbose) console.log("Resolving settings file references...");
-  let settings = config.settings ? await resolveFileRefs(config.settings, dir, verbose) : {};
+  let settings = config.settings ? await resolveFileRefs(config.settings, read, verbose) : {};
 
   // For rollTypes, transform file → handleResult
   if (settings.rollTypes && Array.isArray(settings.rollTypes)) {
@@ -195,9 +212,8 @@ export async function compile(directory, { verbose = false } = {}) {
       settings.rollTypes.map(async (rt) => {
         const handleResult = rt.file
           ? await (async () => {
-              const filePath = join(dir, rt.file);
               if (verbose) console.log(`  Reading rollType: ${rt.file}`);
-              return readFile(filePath, "utf-8");
+              return read(rt.file);
             })()
           : rt.handleResult || "";
         return { name: rt.name, handleResult };
@@ -211,13 +227,16 @@ export async function compile(directory, { verbose = false } = {}) {
   // where `file` sits next to name/gmOnly/width/height.
   if (settings.otherSettings?.campaignPanel?.file) {
     const { file, ...rest } = settings.otherSettings.campaignPanel;
-    const filePath = join(dir, file);
     if (verbose) console.log(`  Reading campaign panel: ${file}`);
     settings.otherSettings.campaignPanel = {
       ...rest,
-      layout: await readFile(filePath, "utf-8"),
+      layout: await read(file),
     };
   }
+
+  // A file override or patch the build never read is stale (renamed or
+  // removed base file): fail rather than ship the variant without it.
+  source.assertAllUsed();
 
   // Build final payload
   const payload = {

@@ -32,6 +32,10 @@ CLI tool that compiles a ruleset directory into a JSON payload and uploads it to
 - Prompts write to stderr so stdout stays clean for `--dry-run` / `--output`
 - Auth: email/password login, direct JWT token via `--token`, or a per-ruleset deploy token via `REALM_DEPLOY_TOKEN` (never print it)
 
+## Variants
+
+`--variant <id>` (`src/variants.js`) compiles `variants/<id>/variant.json` on top of the base config: a second ruleset (own ID) from the same files. All source reads go through `createSourceReader`, which applies `files` overrides and exact-match `patches` and fills `__RULESET_VARIANT__` (base: config `variantId`, else `""`). Unused overrides/patches, mismatched patch counts and unknown omitted campaign settings fail the build. Variant skins come from `variants/<id>/skins` only. A base build must stay byte-identical when a `variants/` folder is added. Docs: README "Variants".
+
 ## Records Import (CSV)
 
 `records <csvfile>` imports compendium records into a campaign.

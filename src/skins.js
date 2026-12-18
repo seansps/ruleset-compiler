@@ -41,12 +41,18 @@ export function manifestFileRefs(manifest) {
   return [...found];
 }
 
+/** Where a build's skins live: <dir>/skins, or variants/<id>/skins for a variant. */
+export const skinsDirFor = (rulesetDir, variant) =>
+  variant ? join(rulesetDir, "variants", variant, "skins") : join(rulesetDir, "skins");
+
 /**
- * Read every skin under <rulesetDir>/skins. Throws with every problem found,
- * so a broken skin fails the build before anything is uploaded.
+ * Read every skin under <rulesetDir>/skins (or variants/<variant>/skins).
+ * Throws with every problem found, so a broken skin fails the build before
+ * anything is uploaded.
  */
-export async function collectSkins(rulesetDir, { verbose = false, log = console.error } = {}) {
-  const skinsDir = join(rulesetDir, "skins");
+export async function collectSkins(rulesetDir, { verbose = false, log = console.error, variant } = {}) {
+  const skinsDir = skinsDirFor(rulesetDir, variant);
+  const label = variant ? `variants/${variant}/skins` : "skins";
   try {
     if (!(await stat(skinsDir)).isDirectory()) return [];
   } catch {
@@ -59,7 +65,7 @@ export async function collectSkins(rulesetDir, { verbose = false, log = console.
     if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
     const slug = entry.name;
     const dir = join(skinsDir, slug);
-    const problem = (msg) => errors.push(`skins/${slug}: ${msg}`);
+    const problem = (msg) => errors.push(`${label}/${slug}: ${msg}`);
     if (!SKIN_SLUG.test(slug)) {
       problem("folder name must be 1-40 lowercase letters, digits or dashes");
       continue;
@@ -113,10 +119,11 @@ export async function collectSkins(rulesetDir, { verbose = false, log = console.
  * Warn when settings.skin names a skin the repo does not have. A full ref
  * ("<rulesetId>:<slug>") points at another ruleset's skin and is left alone.
  */
-export function checkDefaultSkin(payload, skins, log = console.error) {
+export function checkDefaultSkin(payload, skins, log = console.error, variant) {
   const slug = payload?.settings?.skin;
   if (slug && !slug.includes(":") && !skins.some((s) => s.slug === slug)) {
-    log(`Warning: settings.skin is "${slug}", but there is no skins/${slug} folder in this ruleset.`);
+    const folder = variant ? `variants/${variant}/skins/${slug}` : `skins/${slug}`;
+    log(`Warning: settings.skin is "${slug}", but there is no ${folder} folder in this ruleset.`);
   }
 }
 

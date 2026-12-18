@@ -275,6 +275,69 @@ Set the ruleset's default skin with `settings.skin` (the folder name):
 Once the ruleset is published, anyone can use its skins in any campaign. Each
 player can pick their own per ruleset in Settings; otherwise they see the default.
 
+## Variants
+
+A variant is a second ruleset built from the same source files, such as
+Starfinder Second Edition built from the Pathfinder Second Edition repo. It
+deploys to its own ruleset ID, so it has its own campaigns, modules, skin picks
+and campaign settings, while one fix to a shared file ships to both.
+
+```
+my-ruleset/
+  ruleset.config.json
+  variants/
+    space/
+      variant.json        # what differs from the base
+      skins/starfield/    # skins uploaded with the variant (base skins/ is not)
+      characters-notes.html
+```
+
+```bash
+ruleset-compiler rulesets . --variant space --output space.json
+REALM_DEPLOY_TOKEN=... ruleset-compiler rulesets . --variant space --id <variant ruleset id>
+```
+
+`variant.json` (every key optional; paths are relative to the ruleset root,
+like the base config's):
+
+```json
+{
+  "name": "Space Game",
+  "description": "...",
+  "compatibility": [{ "rulesetId": "<base ruleset id>", "name": "Base Game", "typeMap": {} }],
+  "settings": { "skin": "starfield" },
+  "omitCampaignSettings": ["mythic"],
+  "addCampaignSettings": [{ "name": "Grades", "key": "grades", "values": [{ "label": "On", "value": "on" }] }],
+  "files": { "characters-notes.html": "variants/space/characters-notes.html" },
+  "patches": [{ "file": "characters-main.html", "find": ">Ethnicity<", "replace": ">Home World<" }]
+}
+```
+
+| Key | Effect |
+|-----|--------|
+| `name`, `description`, `version`, `published`, `compatibility` | Replace the base value |
+| `settings` | Deep-merged into the base settings: objects merge, arrays and scalars replace, a `{ "file" }` ref replaces. Use the two keys below for campaign settings |
+| `omitCampaignSettings` | Keys of base campaign settings to drop. Naming a key the base lacks fails the build |
+| `addCampaignSettings` | Campaign settings to add. One with an existing key replaces it in place |
+| `files` | Read the replacement wherever the base config reads that file (tabs, roll types, scripts, wizard steps) |
+| `patches` | Exact text replacement in a file as it is read. Must match `count` times (default 1) or the build fails |
+
+A `files` override or patch for a file the build never reads also fails the
+build, so renaming a base file cannot silently drop a variant change.
+
+**Build-time constant.** Every file the compiler reads has
+`__RULESET_VARIANT__` replaced with the variant id. A base build uses the
+config's top-level `variantId` (not sent to the API), or `""`. Shared scripts
+branch on it:
+
+```js
+const RULESET_VARIANT = "__RULESET_VARIANT__";
+const isSpace = () => RULESET_VARIANT === "space";
+```
+
+A compiler older than variant support leaves the token as-is, which compares
+unequal to every variant id, so the base behavior is the safe default.
+
 ## `ruleset.config.json`
 
 This is the main configuration file. It defines the ruleset name, record types, and settings. Any value can reference an external file using `{ "file": "path/to/file" }` — the compiler inlines file contents automatically.
