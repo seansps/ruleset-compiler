@@ -320,7 +320,7 @@ like the base config's):
 | `omitCampaignSettings` | Keys of base campaign settings to drop. Naming a key the base lacks fails the build |
 | `addCampaignSettings` | Campaign settings to add. One with an existing key replaces it in place |
 | `files` | Read the replacement wherever the base config reads that file (tabs, roll types, scripts, wizard steps) |
-| `patches` | Exact text replacement in a file as it is read. Must match `count` times (default 1) or the build fails |
+| `patches` | Exact text replacement in a file as it is read. Must match `count` times (default 1) or the build fails. `ruleset.config.json` can be patched too (before it is parsed), for lists inside arrays that a `settings` merge would replace whole |
 
 A `files` override or patch for a file the build never reads also fails the
 build, so renaming a base file cannot silently drop a variant change.

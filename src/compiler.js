@@ -114,21 +114,24 @@ export async function compile(directory, { verbose = false, variant } = {}) {
   const configPath = join(dir, "ruleset.config.json");
 
   if (verbose) console.log(`Reading config: ${configPath}`);
-  const configRaw = await readFile(configPath, "utf-8");
-  let config = JSON.parse(configRaw);
+  let configRaw = await readFile(configPath, "utf-8");
 
+  // Value of __RULESET_VARIANT__ in every file read: the variant's id, else
+  // the base config's own variantId, else "".
   let variantDef = null;
+  let source = null;
   if (variant) {
     if (verbose) console.log(`Applying variant: ${variant}`);
     variantDef = await loadVariant(dir, variant);
-    config = applyVariant(config, variantDef);
+    source = createSourceReader(dir, { variant: variantDef, variantValue: variantDef.id });
+    configRaw = source.patchConfig(configRaw);
   }
-  const source = createSourceReader(dir, {
-    variant: variantDef,
-    // Value of __RULESET_VARIANT__ in every file read: the variant's id, else
-    // the base config's own variantId, else "".
-    variantValue: variantDef ? variantDef.id : (config.variantId ?? ""),
-  });
+  let config = JSON.parse(configRaw);
+  if (variantDef) {
+    config = applyVariant(config, variantDef);
+  } else {
+    source = createSourceReader(dir, { variantValue: config.variantId ?? "" });
+  }
   const read = source.read;
 
   // Build records array

@@ -20,7 +20,10 @@
 //                         replacement wherever the base config reads that file
 //   patches               [{ file, find, replace, count? }]: exact text
 //                         replacement in a file as it is read; it must match
-//                         `count` times (default 1) or the build fails
+//                         `count` times (default 1) or the build fails.
+//                         "ruleset.config.json" itself can be patched too
+//                         (before it is parsed), for lists inside arrays
+//                         that a settings merge would replace whole
 //
 // Every file the compiler reads has __RULESET_VARIANT__ replaced with the
 // variant id (base build: the config's "variantId", else ""), so shared
@@ -29,6 +32,7 @@ import { readFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 
 export const VARIANT_TOKEN = "__RULESET_VARIANT__";
+export const CONFIG_FILE = "ruleset.config.json";
 export const VARIANT_ID = /^[a-z0-9-]{1,40}$/;
 
 const VARIANT_KEYS = new Set([
@@ -195,7 +199,7 @@ export function createSourceReader(rulesetDir, { variant = null, variantValue = 
   const usedPatches = new Set();
   const cache = new Map();
 
-  const transform = (key, raw) => {
+  const applyPatches = (key, raw) => {
     let text = raw;
     const problems = [];
     for (const patch of patches.get(key) || []) {
@@ -211,8 +215,9 @@ export function createSourceReader(rulesetDir, { variant = null, variantValue = 
       usedPatches.add(patch.index);
     }
     if (problems.length) fail(variant.id, problems);
-    return text.split(VARIANT_TOKEN).join(variantValue);
+    return text;
   };
+  const transform = (key, raw) => applyPatches(key, raw).split(VARIANT_TOKEN).join(variantValue);
 
   const read = async (path) => {
     const key = normalizeSourcePath(path);
@@ -229,6 +234,10 @@ export function createSourceReader(rulesetDir, { variant = null, variantValue = 
     return cache.get(key);
   };
 
+  // The config text, patched, before it is parsed. No token replacement:
+  // the config's own strings are not source files.
+  const patchConfig = (raw) => applyPatches(CONFIG_FILE, raw);
+
   const assertAllUsed = () => {
     const problems = [];
     for (const key of overrides.keys()) {
@@ -243,5 +252,5 @@ export function createSourceReader(rulesetDir, { variant = null, variantValue = 
     if (problems.length) fail(variant.id, problems);
   };
 
-  return { read, assertAllUsed };
+  return { read, patchConfig, assertAllUsed };
 }

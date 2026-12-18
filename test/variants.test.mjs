@@ -138,6 +138,29 @@ test("variant file overrides and patches apply where the base reads the file", a
   });
 });
 
+test("variant patches apply to ruleset.config.json before it is parsed", async () => {
+  const variant = {
+    patches: [
+      {
+        file: "ruleset.config.json",
+        find: '{"name":"Coin Weight","key":"coinWeight"',
+        replace: '{"name":"Grades","key":"grades","values":[{"label":"On","value":"on"}]},{"name":"Coin Weight","key":"coinWeight"',
+      },
+    ],
+  };
+  await withDir({ variants: { space: variant } }, async ({ dir }) => {
+    const payload = await compile(dir, { variant: "space" });
+    assert.deepEqual(payload.settings.campaignSettings.map((s) => s.key), ["mythic", "grades", "coinWeight"]);
+    // The base build never sees the variant's config patch.
+    const base = await compile(dir);
+    assert.deepEqual(base.settings.campaignSettings.map((s) => s.key), ["mythic", "coinWeight"]);
+  });
+  const stale = { patches: [{ file: "ruleset.config.json", find: "nope", replace: "x" }] };
+  await withDir({ variants: { space: stale } }, async ({ dir }) => {
+    await assert.rejects(compile(dir, { variant: "space" }), /found 0/);
+  });
+});
+
 test("a patch that matches the wrong number of times fails the build", async () => {
   const variant = { patches: [{ file: "characters-main.html", find: "label", replace: "span" }] };
   await withDir({ variants: { space: variant } }, async ({ dir }) => {
