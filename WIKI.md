@@ -545,9 +545,68 @@ The `secondaryStatScript` receives the same arguments as `damageScript` / `heali
   - `sideOrder` — `"manual"` (default) means whoever the GM (or `defaultStartSide`) starts goes first; `"rolled"` means the side whose token rolls best on the `initiative` field wins (high or low decided by `order`). `"rolled"` keeps the per-token init column visible and the per-token Roll Initiative buttons enabled, so the existing `onRollInitiative` hook still drives the dice.
   - `defaultStartSide` — `"friend"` / `"enemy"` / `"neutral"` (or omitted). In `manual` order, this side auto-starts each round; in `rolled` order, it's the tiebreaker when faction max-init values are equal.
 
+- **`"alternating"`** — sides take turns. The side that is up picks any of its creatures that still has a turn, then the other side picks. When one side runs out, the other takes the rest of its turns in a row. Configured via `alternatingOptions` (see [Alternating initiative](#combat-tracker-alternating-initiative)).
+
 `initiativeWidth` (number, default `50`) sets the pixel width of the initiative input on each tracker row. Widen it when initiative values carry decimals or large numbers (e.g. `12.2` for a tie-breaker die) so they don't overflow. Decimal values are preserved when the GM edits the field.
 
 Back-compat: the legacy `slotBased: true` boolean is still read — if `initiativeMode` is missing it's treated as `"slot"`. New rulesets should set `initiativeMode` explicitly.
+
+### Combat tracker: alternating initiative
+
+```json
+"combatTracker": {
+  "initiativeMode": "alternating",
+  "alternatingOptions": {
+    "turnsField": "turnsPerRound",
+    "defaultStartSide": "friend",
+    "squads": { "field": "organization", "value": "minion", "maxSize": 8 }
+  }
+}
+```
+
+- **Sides** come from each token's `faction`: `"friend"` on one, everyone else on the other. The same side starts every round. `api.setStartingSide` sets it, `defaultStartSide` is used until then, and with neither the GM picks in the tracker.
+- **Who picks:** players start and end their own character's turn when their side is up. The GM can start anyone's turn at any time. An out-of-order turn doesn't cost the other side its pick.
+- `turnsField` names a number in the token's data: how many turns it takes each round (default 1). Its turns are never back to back while anyone else can act.
+- `squads` groups same-named tokens into squads that share one turn, when the data `field` equals `value`. `maxSize` is the most in a squad. Tokens added to the tracker together form a new squad.
+- **Units** act on one turn: a `"squad"`, with an optional captain, or a `"shared"` turn (a rider and mount, a hero and companion). **Groups** are picked together, but each member takes its own turn.
+
+The tracker document carries `turnsTaken` (turns used this round, by token id), `units`, `groups`, `activeTokenId`, `activeUnitId`, `activeGroupId`, `activeSide` and `roundStartSide`. Read them with `api.getCombatTracker`.
+
+Hooks run as in the other modes, once for each turn. For a unit, `data.token` is its leader, `data.unitTokens` lists every member, and `data.unit` and `data.group` describe them. `onEncounterStart` runs before anyone acts, so `onTurnStart` first runs when a turn is started, not when the encounter is.
+
+| Script call | Does |
+| --- | --- |
+| `api.setStartingSide("friend" \| "enemy")` | Which side goes first each round. GM only. |
+| `api.startTurn(token)`, `api.endTurn()` | Start or end a turn. A player's call asks the GM's client. |
+| `api.setCombatUnit({ id?, name?, kind, tokens, leader?, captain?, color? })` | Make or change a squad or shared turn. `tokens: []` with an `id` removes it. GM only. |
+| `api.setCombatGroup({ id?, name?, tokens, color? })` | Make or change a group. GM only. |
+| `api.addToCombat(tokens)`, `api.removeFromCombat(tokens)` | Add or take out combatants. GM only. |
+
+### Forced movement from scripts
+
+`api.forceMove(token, options)` pushes, pulls or slides a token with one smooth slide that every player sees. It reports what happened and leaves the damage to the ruleset.
+
+```js
+const r = await api.forceMove(target, { type: "push", distance: 4, from: attacker });
+// { success, moved, remaining, stoppedBy, hitTokenIds, fell, path, cancelled?, error? }
+if (r.stoppedBy === "token") { /* both take r.remaining damage */ }
+```
+
+| Option | Description |
+| --- | --- |
+| `type` | `"push"` (each square farther from `from`), `"pull"` (each square closer) or `"slide"` (any route). |
+| `distance` | Squares. |
+| `from` | The token or square a push or pull is measured from. |
+| `rise` | Squares up (or down, if negative) for a vertical move. It counts against `distance`. |
+| `fall` | `false` leaves a lifted creature in the air. Default `true`. |
+| `to` | A square `{ x, y }`, instead of asking. |
+| `pick` | `false` takes the farthest square, instead of asking. By default the user clicks an end square, and squares that end in a collision are red. |
+| `label` | The text shown while picking. |
+| `ignore` | Tokens that don't get in the way. |
+
+`stoppedBy` is `null`, `"wall"`, `"door"`, `"object"`, `"token"`, `"edge"` or `"ground"`. `fell` is how many squares it fell at the end.
+
+Also: `api.pickSquare({ token, range, label })` resolves a square or `null`; `api.teleportToken(token, { x, y })`; `api.swapTokens(a, b)`; `api.selectTokens(tokens)`.
 
 ### Combat tracker: campaign setting overrides
 
@@ -569,7 +628,7 @@ Back-compat: the legacy `slotBased: true` boolean is still read — if `initiati
 
 - `setting` is a key from `settings.campaignSettings`. Its value is read the same way `api.getSetting` reads it: the campaign's stored value, else the setting's first listed value.
 - `value` is a string, or an array of strings to match any of them.
-- `overrides` may set `initiative`, `initiativeWidth`, `initiativeMode`, `slotBased`, `clearSlotsPerRound`, `order`, and `manualOptions`. Other keys (scripts, `additionalFields`) are ignored. `manualOptions` merges into the base `manualOptions`; every other key replaces the base value.
+- `overrides` may set `initiative`, `initiativeWidth`, `initiativeMode`, `slotBased`, `clearSlotsPerRound`, `order`, `manualOptions`, and `alternatingOptions`. Other keys (scripts, `additionalFields`) are ignored. `manualOptions` and `alternatingOptions` merge into the base ones; every other key replaces the base value.
 - Matching entries apply in order, so a later entry wins on the same key.
 
 The combat tracker, the token context menu, the 2D and 3D renderers, and MCP combat all read the resolved settings. Ruleset scripts that branch on the setting (an `onRollInitiative` that rolls per side or per combatant, for example) still read it with `api.getSetting`.
