@@ -567,7 +567,7 @@ Back-compat: the legacy `slotBased: true` boolean is still read — if `initiati
 - **Sides** come from each token's `faction`: `"friend"` on one, everyone else on the other. The same side starts every round. `api.setStartingSide` sets it, `defaultStartSide` is used until then, and with neither the GM picks in the tracker.
 - **Who picks:** players start and end their own character's turn when their side is up. The GM can start anyone's turn at any time. An out-of-order turn doesn't cost the other side its pick.
 - `turnsField` names a number in the token's data: how many turns it takes each round (default 1). Its turns are never back to back while anyone else can act.
-- `squads` groups same-named tokens into squads that share one turn, when the data `field` equals `value`. `maxSize` is the most in a squad. Tokens added to the tracker together form a new squad.
+- `squads` groups same-named tokens into squads that share one turn, when the data `field` equals `value`. `maxSize` is the most in a squad. Tokens added to the tracker together form a new squad. Each member keeps its own health, and the squad's health bar in the tracker and the carousel adds up its members, without the captain.
 - **Units** act on one turn: a `"squad"`, with an optional captain, or a `"shared"` turn (a rider and mount, a hero and companion). **Groups** are picked together, but each member takes its own turn.
 
 The tracker document carries `turnsTaken` (turns used this round, by token id), `units`, `groups`, `activeTokenId`, `activeUnitId`, `activeGroupId`, `activeSide` and `roundStartSide`. Read them with `api.getCombatTracker`.
